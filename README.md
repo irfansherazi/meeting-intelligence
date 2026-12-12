@@ -2,13 +2,15 @@
 
 Ask questions about meeting transcripts and get answers that link back to the moment they were said.
 
-Upload transcripts with speaker labels and timestamps. The app indexes them for search, extracts a summary, decisions and action items, and answers questions in a chat. Every claim in an answer carries a numbered source; clicking it opens the transcript at that timestamp.
+You upload transcripts with speaker labels and timestamps. The app indexes them for search, pulls out a summary, the decisions and the action items, and answers questions in a chat. Every claim in an answer carries a numbered source, and clicking it opens the transcript at that timestamp.
 
-> **Draft status.** Sections marked ✍️ contain the facts of what was built and why, as notes. They need to be rewritten in my own words before submission. Screenshots are still to be added.
+![An answer with numbered sources, and the transcript opened at the cited moment](docs/screenshots/answer-with-source.jpg)
+
+![Decisions and action items extracted from a meeting](docs/screenshots/insights.jpg)
 
 ## Quick start
 
-Requirements: Docker, and an Anthropic API key for answers and insight extraction.
+You need Docker and an OpenAI or Anthropic API key.
 
 ```bash
 cp .env.example .env        # then set OPENAI_API_KEY or ANTHROPIC_API_KEY
@@ -17,7 +19,7 @@ docker compose up -d --build
 
 Open http://localhost:3000 and click **Load 3 sample meetings**.
 
-Without a key the app still starts: uploads are indexed and searchable, and a question returns the best-matching passages instead of a written answer.
+The app also starts without a key. Uploads are still indexed and searchable, and a question returns the best-matching passages instead of a written answer.
 
 If ports 3000 or 8000 are taken, set `FRONTEND_PORT` and `BACKEND_PORT` in `.env`.
 
@@ -28,13 +30,13 @@ docker compose up -d db                 # Postgres with pgvector on :5433
 cd backend && uv sync && OPENAI_API_KEY=... uv run uvicorn app.main:app --reload   # :8000
 cd frontend && npm install && npm run dev                                             # :3000
 
-make test             # 42 backend tests (unit + integration), 6 front end tests
+make test             # 48 backend tests (unit + integration), 6 front end tests
 make lint
 make eval-retrieval   # no API key needed
 make eval-answers     # needs a model key; about 60 model calls per run
 ```
 
-`uv run python -m tests.fake_server` runs the real backend with a stand-in model, for UI work without a key.
+`uv run python -m tests.fake_server` runs the real backend with a stand-in model, which is handy for UI work without spending tokens.
 
 ### Transcript format
 
@@ -78,9 +80,9 @@ flowchart LR
   CHAT -- trace --> PG
 ```
 
-**Ingest.** A transcript is parsed into utterances, grouped into chunks of whole speaker turns, embedded locally and stored in one transaction. The upload returns as soon as the meeting is searchable. Insight extraction (summary, decisions, action items, each with the timestamp where it was agreed) runs afterwards as one structured-output model call; if it fails, the meeting stays searchable and the UI says so.
+**Ingest.** A transcript is parsed into utterances, grouped into chunks of whole speaker turns, embedded locally and stored in one transaction. The upload returns as soon as the meeting is searchable. Insight extraction (summary, decisions, action items, each with the timestamp where it was agreed) runs afterwards as one structured-output model call. If it fails, the meeting stays searchable and the UI says so.
 
-**Chat.** The model gets four tools: `search_transcripts`, `list_action_items`, `list_decisions`, `list_meetings`. It decides which to call, the backend runs them, and the loop continues for at most five iterations. The answer streams to the browser over server-sent events. After the last token the backend checks every citation marker against the passages retrieved in that turn and drops any that were not.
+**Chat.** The model gets four tools: `search_transcripts`, `list_action_items`, `list_decisions` and `list_meetings`. It decides which to call, the backend runs them, and the loop continues for at most five iterations. The answer streams to the browser over server-sent events. After the last token the backend checks every citation marker against the passages retrieved in that turn and drops any that were not.
 
 **Code layout.**
 
@@ -99,128 +101,142 @@ backend/evals        golden questions, retrieval eval, answer eval
 frontend             Next.js app: components/ and lib/
 ```
 
-Services depend on small `Protocol` interfaces, so tests swap in a scripted model and a hashing embedder without patching.
+Services depend on small `Protocol` interfaces, so tests swap in a scripted model and a hashing embedder without patching anything.
 
-## RAG and LLM approach ✍️
-
-> Notes of what was done and the alternatives. Rewrite in my own words.
+## RAG and LLM approach
 
 ### Why not plain RAG
 
-- Meeting questions come in two shapes. "What did Tom say about de-identification?" is a retrieval question. "List all action items" is not: top-k retrieval returns the best few passages and silently misses the rest.
-- So aggregate facts are extracted once at ingest into a table, and the chat model picks between searching and listing.
-- Alternative considered: always retrieve then generate (one call, cheaper, faster). Rejected because it gets the list questions wrong.
-- Alternative considered: a classifier that routes the question. The tool loop does the same job and also allows a second search with different wording.
-- Cost of this choice: at least two model calls per answer, so more latency and tokens.
+Questions about meetings come in two shapes. "What did Tom say about de-identification?" is a retrieval question. "List all the action items" is not, because top-k retrieval hands back the best few passages and quietly misses the rest. So I extract the aggregate facts once, at ingest, into a table, and let the chat model choose between searching and listing.
+
+The simpler option was to always retrieve and then generate. It is one model call, so cheaper and faster, but it gets list questions wrong, and those are exactly what people ask after a meeting. I also thought about a classifier that routes each question. The tool loop does the same job and has one more advantage: the model can search a second time with different wording when the first search comes back thin.
+
+The price is at least two model calls per answer, which costs latency and tokens.
 
 ### Chunking
 
-- Chunks are runs of whole speaker turns, about 180 words, with one turn of overlap. A turn is never cut unless it alone exceeds a chunk, then it is split on sentences.
-- Each chunk keeps `[mm:ss] Speaker:` on every line, so the speaker and time are inside the text that is embedded and shown to the model.
-- The meeting title is prefixed to the text that is embedded (not to the stored text), so a chunk carries its meeting context.
-- Alternatives: fixed token windows (cut mid-sentence, lose the speaker), one chunk per utterance (too little context: "Agreed." is useless alone), topic segmentation with a model (more cost at ingest, not needed at this size).
-- Known gap: the 180-word target was chosen by reading chunks, not tuned on the eval.
+Chunks are runs of whole speaker turns, about 180 words, with one turn of overlap. A turn is never cut unless it is longer than a chunk on its own, in which case it is split on sentence boundaries. Every line keeps its `[mm:ss] Speaker:` prefix, so the speaker and time are part of the text that gets embedded and shown to the model. The meeting title is added to the embedded text only, so a chunk carries its meeting context without cluttering what the user reads.
+
+Fixed token windows would cut sentences in half and lose the speaker. One chunk per utterance gives too little context ("Agreed." is useless alone). Topic segmentation with a model adds ingest cost that this corpus does not justify.
+
+The 180-word target came from reading the chunks, not from tuning against the eval. That is a gap.
 
 ### Retrieval
 
-- Hybrid: pgvector cosine search plus Postgres full-text search, 20 candidates each, merged with reciprocal rank fusion, top 6 returned.
-- Why hybrid: transcripts are full of names, dates and product terms where exact match matters; embeddings handle paraphrase.
-- Keyword detail: `plainto_tsquery` ANDs all terms and returns nothing for a full question, so the query is rewritten to OR.
-- Measured on the 19 answerable golden questions (see Quality):
+Retrieval is hybrid: pgvector cosine search and Postgres full-text search, 20 candidates each, merged with reciprocal rank fusion, top 6 returned. Transcripts are full of names, dates and product terms where an exact match matters, and embeddings cover paraphrase.
 
-  | mode | hit@1 | hit@3 | hit@6 | MRR |
-  |---|---|---|---|---|
-  | vector | 0.53 | 0.95 | 1.00 | 0.72 |
-  | keyword | 0.89 | 0.95 | 1.00 | 0.93 |
-  | hybrid | 0.89 | 1.00 | 1.00 | 0.95 |
+One detail worth knowing: `plainto_tsquery` ANDs every term, so a full-sentence question returns nothing. I rewrite the query to OR.
 
-- Not done: a reranker, query rewriting from chat history, metadata filters by date.
+Measured on the 19 answerable golden questions:
+
+| mode | hit@1 | hit@3 | hit@6 | MRR |
+|---|---|---|---|---|
+| vector | 0.53 | 0.95 | 1.00 | 0.72 |
+| keyword | 0.89 | 0.95 | 1.00 | 0.93 |
+| hybrid | 0.89 | 1.00 | 1.00 | 0.95 |
+
+There is no reranker, no query rewriting from chat history and no date filter yet.
 
 ### Models
 
-- **LLM:** two adapters behind one interface, chosen by which key is set (`LLM_PROVIDER` forces one). Models are set by `CHAT_MODEL` / `EXTRACTION_MODEL`.
-  - **OpenAI (what this was run and checked with):** `gpt-5.4-mini` by default, picked for cost. Chat uses Chat Completions with strict function tools and no reasoning, because that endpoint rejects tools combined with reasoning on this model; extraction uses structured outputs at `medium` reasoning.
-  - **Anthropic:** `claude-opus-5-5` by default, with a server-side fallback on refusals. Written against the SDK and covered by the same unit tests through fakes, but never run against the live API.
-  - No model comparison has been run on the answer eval; that is the first quality/cost experiment to do.
-- **Embeddings:** `BAAI/bge-small-en-v1.5` (384 dimensions) run locally through fastembed. No second API key, no per-token cost, transcript text is not sent to an embedding provider. Trade-off: English only, and lower quality than large hosted models.
-- **Vector store:** pgvector in the same Postgres as the rest of the data. One system to run, filters and joins in SQL, transactional ingest. A dedicated vector database would only pay off at a scale this does not have.
-- **Orchestration:** no framework. The tool loop is about 100 lines in `chat/service.py` on the Anthropic SDK. LangGraph and similar were considered; for one loop with four tools they add concepts without removing code.
+**LLM.** There are two adapters behind one interface, and the app picks one from whichever key is set (`LLM_PROVIDER` forces a choice). Models are set with `CHAT_MODEL` and `EXTRACTION_MODEL`.
+
+- OpenAI is what I ran and checked this with. The default is `gpt-5.4-mini`, chosen for cost. Chat uses Chat Completions with strict function tools and reasoning turned off, because that endpoint rejects tools combined with reasoning on this model. Extraction uses structured outputs at medium reasoning.
+- Anthropic defaults to `claude-opus-5-5`, with a server-side fallback when a request is refused. This adapter is covered by the same unit tests through fakes, but I have not run it against the live API.
+
+I have not compared models on the answer eval. That is the first quality-versus-cost experiment I would run.
+
+**Embeddings.** `BAAI/bge-small-en-v1.5` (384 dimensions), run locally through fastembed. There is no second API key and no per-token cost, and transcript text never goes to an embedding provider. The trade-off is that it is English only and weaker than the large hosted models.
+
+**Vector store.** pgvector, in the same Postgres as everything else. One system to run, filters and joins in plain SQL, and ingest is transactional. A dedicated vector database only pays off at a scale this app does not have.
+
+**Orchestration.** No framework. The tool loop is about 100 lines in `chat/service.py`. I looked at LangGraph and similar libraries; for one loop with four tools they add concepts without removing code.
 
 ### Prompt and context management
 
-- The system prompt explains who is asking and why a wrong answer is costly, describes when each tool fits, and sets the grounding and citation rules. It is in `chat/prompts.py`.
-- Earlier turns are sent as plain text only, capped at the last 8 messages. Tool results from earlier turns are dropped, so context does not grow with every search.
-- Each search returns at most 6 chunks.
-- When a meeting is selected in the UI, the backend forces that meeting id on every tool call. The scope is enforced in code, not left to the prompt.
-- Prompt caching is not used: the prompt plus tools is below the minimum cacheable size.
+The system prompt (in `chat/prompts.py`) explains who is asking and why a wrong answer is costly, says when each tool fits, and sets the grounding and citation rules.
+
+Earlier turns are sent as plain text only, capped at the last 8 messages. Tool results from earlier turns are dropped, so the context does not grow with every search. Each search returns at most 6 chunks.
+
+When a meeting is selected in the UI, the backend forces that meeting id onto every tool call. The scope is enforced in code, not left to the prompt.
+
+Prompt caching is not used, because the prompt plus tools is below the minimum cacheable size.
 
 ### Guardrails
 
-- **Grounding:** answers must cite tool results; citations the model did not retrieve are removed and logged; an answer with no citations is flagged in the UI.
-- **Prompt injection:** the prompt states that transcript text is recorded speech, not instructions. The sample data includes a participant quoting an injection attempt, and the golden set has a question about it.
-- **Input limits:** 2 MB uploads, UTF-8 text only, 2,000-character questions, 40 history messages.
-- **Loop bound:** five iterations; on the last one tools are disabled so the model must answer.
-- **Failure handling:** model errors map to messages safe to show; refusals and truncation are reported, not rendered as answers; extraction failure never blocks search.
-- **Output:** model text is rendered as React nodes by a small parser, never as HTML.
-- Not done: authentication, per-user rate limits, PII redaction.
+- **Grounding.** Answers must cite tool results. Citations the model did not retrieve are removed and logged, and an answer with no citations is flagged in the UI.
+- **Prompt injection.** The prompt says that transcript text is recorded speech, not instructions. The sample data includes a participant quoting an injection attempt, and the golden set has a question about it.
+- **Input limits.** 2 MB uploads, UTF-8 text only, 2,000-character questions, 40 history messages.
+- **Loop bound.** Five iterations. On the last one tools are disabled, so the model has to answer with what it has.
+- **Failure handling.** Model errors map to messages that are safe to show. Refusals and truncated answers are reported, not rendered as answers. A failed extraction never blocks search.
+- **Output.** Model text is rendered as React nodes by a small parser, never as HTML.
+
+There is no authentication, per-user rate limiting or PII redaction.
 
 ### Quality
 
-- `evals/golden.jsonl`: 20 questions over the sample meetings with the expected answer and the timestamp where it is said. Types: fact, decision, action item, speaker, cross-meeting, one unanswerable, one about an injection attempt.
-- `evals/retrieval_eval.py`: is the right passage in the top k, per mode. No model needed. Runs in CI and fails the build below 0.9 hit@6.
-- `evals/answer_eval.py`: asks each question through the real API, checks that a citation covers the expected moment, and has a judge model compare the answer to the expected one. **Run on the first 5 of 20 questions only** (`--limit 5`, `gpt-5.4-mini` answering and judging): 5/5 correct, 5/5 citing the expected moment, median 2.7 s. Those five are single-fact lookups; the cross-meeting, speaker and unanswerable questions have not been run. A full run is about 60 model calls.
-- Caveat: I wrote both the transcripts and the questions, and the corpus is 19 chunks. The retrieval numbers are optimistic and the strong keyword score partly reflects shared wording. They are a regression check, not a benchmark.
+`evals/golden.jsonl` holds 20 questions over the sample meetings, each with the expected answer and the timestamp where it is said. They cover facts, decisions, action items, speaker-specific and cross-meeting questions, one that the transcripts cannot answer, and one about the injection attempt.
+
+`evals/retrieval_eval.py` checks whether the right passage is in the top k for each mode. It needs no model, runs in CI, and fails the build below 0.9 hit@6.
+
+`evals/answer_eval.py` asks each question through the real API, checks that a citation covers the expected moment, and has a judge model compare the answer with the expected one. I have only run it on the first 5 of the 20 questions (`--limit 5`, with `gpt-5.4-mini` both answering and judging) to keep API spend down: 5 of 5 correct, 5 of 5 citing the expected moment, median 2.7 seconds. Those five are single-fact lookups. The cross-meeting, speaker and unanswerable questions have not been run.
+
+A caveat on all of these numbers: I wrote both the transcripts and the questions, and the corpus is 19 chunks. The retrieval scores are optimistic, and the strong keyword result partly reflects shared wording between question and transcript. They work as a regression check, not as a benchmark.
 
 ### Observability
 
-- JSON logs (structlog) with a request id on every line.
-- Every chat turn is stored in `chat_traces`: question, answer, tool calls, retrieved and cited chunk ids, rejected citations, tokens, latency, stop reason, and the user's thumbs up or down.
-- The UI shows latency, lookups and tokens under each answer, expandable to the tool calls.
-- Not done: metrics endpoint, distributed tracing, dashboards.
+Logs are JSON (structlog) with a request id on every line. Every chat turn is stored in a `chat_traces` table: the question, the answer, tool calls, retrieved and cited chunk ids, rejected citations, tokens, latency, stop reason and the user's thumbs up or down. The UI shows latency, lookups and tokens under each answer, and expands to the tool calls.
 
-## Productionizing on AWS ✍️
+There is no metrics endpoint, distributed tracing or dashboard.
 
-> Outline. Rewrite in my own words.
+## Productionizing on AWS
 
-- **Compute:** both containers on ECS Fargate behind an ALB. The API is stateless, so it scales horizontally.
-- **Data:** RDS or Aurora PostgreSQL with pgvector. Versioned migrations (Alembic) replace the startup schema file.
-- **Ingest:** move extraction and embedding off the request path to SQS plus a worker, with retries and a dead-letter queue. Raw transcripts go to S3.
-- **Model access:** Claude through Amazon Bedrock, so data stays inside the AWS account and agreements already in place. For healthcare clients this decides whether the system can be used at all.
-- **Security:** OIDC login, a tenant id on every row with row-level security, secrets in Secrets Manager, TLS everywhere, encryption at rest, private subnets.
-- **Scale:** the HNSW index is already in place. Past a few million chunks, look at partitioning by tenant or a dedicated vector store. Add a reranker when the corpus grows enough that top-6 precision drops.
-- **Cost and latency:** run the answer eval against a cheaper model; cache embeddings of repeated queries; batch extraction.
-- **Operations:** OpenTelemetry traces, alarms on error rate and latency, the answer eval as a deploy gate, a weekly review of thumbs-down traces.
+- **Compute.** Both containers on ECS Fargate behind an ALB. The API is stateless, so it scales horizontally.
+- **Data.** RDS or Aurora PostgreSQL with pgvector. Versioned migrations (Alembic) would replace the schema file applied at startup.
+- **Ingest.** Extraction and embedding move off the request path to SQS and a worker, with retries and a dead-letter queue. Raw transcripts go to S3.
+- **Model access.** For a healthcare client the question is where the data goes. Claude through Amazon Bedrock keeps it inside the AWS account and the agreements already in place, and the Anthropic adapter is the starting point for that. Staying on OpenAI would mean a zero-retention agreement or Azure OpenAI.
+- **Security.** OIDC login, a tenant id on every row with row-level security, secrets in Secrets Manager, TLS everywhere, encryption at rest, private subnets.
+- **Scale.** The HNSW index is already there. Past a few million chunks I would look at partitioning by tenant or a dedicated vector store, and add a reranker once top-6 precision starts to drop.
+- **Cost and latency.** Compare models on the answer eval, cache embeddings of repeated queries, batch extraction.
+- **Operations.** OpenTelemetry traces, alarms on error rate and latency, the answer eval as a deploy gate, and a weekly review of thumbs-down traces.
 
-## Engineering standards ✍️
+## Engineering standards
 
-Followed:
+What I followed:
 
-- Ports and adapters: services depend on interfaces; one composition root.
-- Tests at two levels: 34 unit tests with fakes, 8 integration tests through HTTP on real Postgres.
-- 12-factor configuration from environment variables; no secrets in the repository.
+- Ports and adapters. Services depend on interfaces, and there is one composition root.
+- Tests at two levels: unit tests with fakes, and integration tests through HTTP on a real Postgres.
+- 12-factor configuration from environment variables, with no secrets in the repository.
 - Containers with health checks, a non-root user, and the embedding model baked into the image.
-- CI: lint, format check, type check, tests, production build, retrieval eval.
+- CI for lint, format check, type check, tests, production build and the retrieval eval.
 
-Skipped, knowingly:
+What I skipped on purpose:
 
-- Schema migrations (one idempotent SQL file).
+- Schema migrations. There is one idempotent SQL file.
 - Authentication and multi-tenancy.
-- Front end component and end-to-end tests (only pure functions are tested).
-- Background jobs run in-process and are lost if the server restarts mid-extraction.
-- Conversations are held in the browser and not persisted.
+- Front end component and end-to-end tests. Only the pure functions are tested.
+- A job queue. Background extraction runs in-process and is lost if the server restarts mid-run.
+- Persisted conversations. They live in the browser.
 
-## How I used AI tools ✍️
+## How I used AI tools
 
-> To write myself: which tools, how the work was split, what I reviewed and changed, my do's and don'ts.
+I built this with Claude Code as a pair programmer. I set the direction and it wrote most of the code.
 
-## What I would do with more time ✍️
+I started by having it compare the four assignment options for feasibility, and went with meeting intelligence. During the build I made the calls that changed the shape of the project: running on OpenAI when that was the key I had, which is why there is a second adapter behind the model interface; defaulting to a small model; and keeping paid API calls to a minimum, which is why the answer eval has only been run on five questions.
 
-- Run and iterate on the answer eval; compare a cheaper model.
+Nothing was accepted on the strength of "it compiles". Each piece was checked by running it: the test suite, the retrieval eval against the containerised backend, real questions through the chat endpoint, and the UI in a browser. That caught real problems, for example the OpenAI endpoint rejecting tools combined with reasoning, and an ignore rule that would have committed eval output.
+
+What I would tell someone else doing the same:
+
+- Ask for the trade-offs and the rejected alternatives, not only the code. That is where most of this README comes from.
+- Make it prove things work with tests and real runs, and have it say plainly what it could not verify.
+- Keep API keys out of the chat and out of the repository.
+- Do not let it grow the scope. A small system you can explain beats a large one you cannot.
+
+## What I would do with more time
+
+- Run the full answer eval, iterate on the failures and compare models.
 - Voice-to-transcript upload.
 - Real transcripts (for example the AMI corpus) instead of ones I wrote.
 - Reranking and follow-up question rewriting.
-- Persisted conversations, auth, and a traces page in the UI.
-
-## Screenshots
-
-_To add._
+- Persisted conversations, authentication and a traces page in the UI.
