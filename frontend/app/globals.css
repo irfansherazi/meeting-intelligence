@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --color-canvas: #f6f5f1;
+  --color-ink: #1c1b18;
+  --color-muted: #6b6860;
+  --color-line: #e4e1d8;
+  --color-accent: #0f766e;
+  --color-accent-soft: #d7efec;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+@keyframes highlight-fade {
+  from {
+    background-color: #fde68a;
+  }
+  to {
+    background-color: #fef9c3;
+  }
+}
+
+.utterance-highlight {
+  animation: highlight-fade 1.6s ease-out forwards;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.caret::after {
+  content: "▍";
+  margin-left: 1px;
+  color: var(--color-accent);
+  animation: blink 1s step-start infinite;
+}

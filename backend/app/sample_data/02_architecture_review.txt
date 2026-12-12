@@ -1,0 +1,49 @@
+Title: Architecture Review - Adherence Companion
+Date: 2026-10-20
+Participants: Priya Nair, Marcus Reid, Sofia Alvarez, Tom Becker
+
+[00:00:05] Priya Nair: This is the internal architecture review before we show the design to Helix Bio on Thursday. Marcus, walk us through it.
+[00:00:19] Marcus Reid: The prototype from last week went over well. Daniel's team sent forty test messages through it. So the shape is settled: a scheduler sends reminders over SMS, replies come back through a webhook, and a small agent decides whether a reply is a dose confirmation, a question, or something a nurse has to handle.
+[00:00:55] Sofia Alvarez: Where do schedules come from? Are we reading Salesforce live?
+[00:01:02] Marcus Reid: No. I want a nightly sync from Health Cloud into our own Postgres. A live dependency on their Salesforce org at reminder time is a failure mode I do not want.
+[00:01:24] Sofia Alvarez: Nightly is fine for a dose every two weeks. I can build that sync as a scheduled job. I would use their bulk API and keep only patient id, phone number, dose dates and clinic.
+[00:01:50] Tom Becker: Good, minimum necessary. What about the question answering part? That is where I get nervous.
+[00:02:01] Marcus Reid: Two documents, the approved leaflet and the injection training guide, about sixty pages in total. Retrieval over those, and the model answers only from retrieved passages with the page cited. If retrieval confidence is low or the message matches one of Laura's red-flag side effects, we do not answer at all, we hand off to a nurse.
+[00:02:40] Tom Becker: And the red-flag check is not the model's judgment?
+[00:02:46] Marcus Reid: It is both. A keyword and pattern list runs first, in plain code, because I want that path to be deterministic. The model is a second net for phrasing the list misses.
+[00:03:10] Priya Nair: The open question from discovery was the model provider and patient data.
+[00:03:18] Marcus Reid: Yes. I compared two options. Option one is de-identifying every message before the model call. Option two is using a provider through AWS Bedrock under the business associate agreement AWS already has with Helix Bio.
+[00:03:47] Tom Becker: De-identification of free text is never perfect. A patient writes my daughter Emma drove me to the Raleigh clinic, and now you have a name and a location that a regex missed.
+[00:04:10] Marcus Reid: That is my view too. And Helix already runs on AWS with a signed BAA, so option two adds no new vendor paperwork.
+[00:04:28] Tom Becker: I would still strip the phone number and patient id before the call. The model does not need them.
+[00:04:39] Marcus Reid: Agreed. We pass the message text and a session token, nothing else.
+[00:04:50] Priya Nair: So the decision is Bedrock under the existing BAA, with phone number and patient id removed before any model call.
+[00:05:02] Tom Becker: Yes. I will write that up as the data flow for their security questionnaire. I can have the draft done by October twenty-seventh.
+[00:05:20] Sofia Alvarez: Which region?
+[00:05:24] Marcus Reid: us-east-1, same as their Health Cloud integration tier. Everything stays in one region for the pilot.
+[00:05:41] Sofia Alvarez: For the vector store, do we need a dedicated one? Sixty pages is tiny.
+[00:05:50] Marcus Reid: No. pgvector in the same Postgres. It is a few hundred chunks. A separate vector database would be one more thing to secure and explain to their auditors, for no gain.
+[00:06:12] Tom Becker: I like fewer moving parts. What about message retention?
+[00:06:19] Marcus Reid: Helix wants conversation logs for the nurses, so we keep them, encrypted at rest, with a ninety day retention after the pilot ends. Then we delete.
+[00:06:41] Tom Becker: Put the ninety days in the statement of work. Priya, that is yours.
+[00:06:49] Priya Nair: Noted, I will add the retention clause to the statement of work before Thursday.
+[00:07:02] Sofia Alvarez: SMS provider?
+[00:07:06] Marcus Reid: Twilio. They support the opt-out keywords we are legally required to honour, and Helix already has an account. The risk is carrier filtering of health-related messages, which is another reason the texts carry no drug name.
+[00:07:35] Priya Nair: How do we know the assistant's answers are right? Laura will ask.
+[00:07:43] Marcus Reid: An evaluation set. I asked Laura for the fifty questions nurses hear most often. For each one we record the expected answer and the leaflet page. Every prompt or retrieval change runs against that set before it ships, and Laura's team reviews a sample of real conversations weekly during the pilot.
+[00:08:20] Tom Becker: What is the pass bar?
+[00:08:24] Marcus Reid: For the red-flag questions, one hundred percent handoff, no exceptions. For the rest I am proposing ninety-five percent answers judged correct and grounded, and zero answers that contradict the leaflet.
+[00:08:52] Priya Nair: I will take that proposal to Laura. I do not think we should set the clinical bar without her.
+[00:09:03] Marcus Reid: Fair. Leave it as a proposal.
+[00:09:10] Sofia Alvarez: One concern on the sync. The sandbox Daniel gave us has synthetic patients, but the field names differ from what their admin described for production. If production differs again, the sync breaks on day one.
+[00:09:38] Marcus Reid: Can we get a schema export from production without any data?
+[00:09:44] Sofia Alvarez: I will ask their Salesforce admin for a metadata-only export this week, by October twenty-third.
+[00:09:58] Tom Becker: On my side, I need a penetration test before real patient numbers go in. Our vendor needs two weeks notice.
+[00:10:12] Marcus Reid: Go-live is January twelfth. If the build is feature complete by December eleventh, could the test run the week of December fourteenth?
+[00:10:28] Tom Becker: That works. I will book the penetration test for the week of December fourteenth.
+[00:10:39] Priya Nair: Cost check. Marcus, are we inside the budget?
+[00:10:45] Marcus Reid: Infrastructure and messaging for five hundred patients comes to about four thousand dollars a month, model usage included. The budget risk is not infrastructure, it is our hours if Salesforce access slips again.
+[00:11:10] Priya Nair: Then I will raise the Salesforce dependency as the top risk on Thursday.
+[00:11:20] Marcus Reid: Last item. I am not building a nurse dashboard for the pilot. Handoffs create a case in Health Cloud, which the nurses already work from.
+[00:11:41] Sofia Alvarez: That saves at least two weeks.
+[00:11:46] Priya Nair: Agreed, no separate dashboard. Handoffs go into Health Cloud as cases. Thanks everyone, see you Thursday.

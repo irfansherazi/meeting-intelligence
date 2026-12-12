@@ -1,0 +1,44 @@
+Title: Client Discovery - Medication Adherence Companion
+Date: 2026-10-06
+Participants: Priya Nair, Daniel Okafor, Laura Chen, Marcus Reid
+
+[00:00:04] Priya Nair: Thanks for making the time, everyone. The goal today is to understand the adherence problem well enough that Marcus can have a prototype in front of you next week. Daniel, could you start with what you are seeing?
+[00:00:31] Daniel Okafor: Sure. Our specialty therapy for rheumatoid arthritis is a self-injection every two weeks. About thirty-eight percent of patients miss their second or third dose in the first ninety days, and once they miss two in a row most of them never restart.
+[00:01:02] Marcus Reid: When they miss, do you know why? Is it forgetting, fear of the injection, side effects, cost?
+[00:01:15] Daniel Okafor: The nurse call centre logs a reason when they manage to reach someone. Forgetting is the largest bucket at roughly half. Injection anxiety is about a quarter. The rest is side effects and insurance paperwork.
+[00:01:48] Laura Chen: I would add that the anxiety number is under-reported. Patients tell a nurse they forgot because it is easier than saying they were scared of the needle.
+[00:02:20] Priya Nair: That is useful. So a reminder alone solves at most half of it.
+[00:02:29] Laura Chen: Correct. And from a medical affairs standpoint, anything the companion says about dosing or side effects has to come from the approved patient leaflet. It cannot improvise medical advice.
+[00:03:05] Marcus Reid: Understood. I am thinking of it as two parts. A reminder and check-in loop over a channel patients already use, and a question answering assistant that only answers from the approved leaflet and the injection training guide, and hands off to a nurse for anything else.
+[00:03:40] Daniel Okafor: The handoff matters. Our nurses work eight to six Eastern, Monday to Friday. Outside those hours the patient should get a callback slot, not a dead end.
+[00:04:12] Priya Nair: What channel do patients respond to today?
+[00:04:19] Daniel Okafor: Text messages by a wide margin. We tried an app two years ago and fewer than twelve percent of patients installed it. The median patient is fifty-seven years old.
+[00:04:47] Marcus Reid: Then I would not build an app for the pilot. SMS first, with a web link when we need to show the injection video.
+[00:05:03] Laura Chen: I agree with SMS. One constraint: no protected health information in the message body. A reminder can say it is time for your scheduled treatment, it cannot name the drug or the condition.
+[00:05:36] Priya Nair: Let us lock that in. Decision: the pilot uses SMS as the only patient channel, with no drug or condition names in the message text.
+[00:05:52] Daniel Okafor: Agreed.
+[00:06:10] Marcus Reid: On data, what can we actually access? I need dose schedules and a way to know a dose was taken.
+[00:06:24] Daniel Okafor: Schedules live in the patient support hub, which is a Salesforce Health Cloud instance. Dose confirmation is self-reported today. The auto-injector has no connectivity.
+[00:06:58] Marcus Reid: So the check-in reply is our confirmation signal. That is fine for a pilot, but we should be honest that it is self-reported adherence, not measured adherence.
+[00:07:21] Laura Chen: That distinction needs to be in every report we show leadership.
+[00:07:40] Priya Nair: Daniel, what does success look like to you after the pilot?
+[00:07:49] Daniel Okafor: If we move ninety-day persistence from sixty-two percent to seventy percent in the pilot group, I can get funding for a national rollout. Below sixty-six I will struggle to make the case.
+[00:08:22] Priya Nair: And the pilot size?
+[00:08:27] Daniel Okafor: Five hundred patients across three clinics: Boston, Raleigh and Phoenix. I have a budget of one hundred and eighty thousand dollars approved for the pilot, including your fees.
+[00:08:58] Marcus Reid: That is workable. One risk I want to flag early is the language model. Patient messages are health information. I do not want raw patient text going to a model provider without a signed business associate agreement.
+[00:09:30] Laura Chen: Our legal team will insist on that. Who is the provider?
+[00:09:37] Marcus Reid: I will bring options to the architecture review. Either a provider that signs a BAA or we de-identify before the call. I do not want to decide that in this meeting.
+[00:10:02] Priya Nair: Fine, that stays open. What about timeline?
+[00:10:09] Daniel Okafor: Our fiscal year planning closes in March. I need pilot results by the end of February, which means patients enrolled by mid January.
+[00:10:35] Marcus Reid: Then go-live has to be January twelfth at the latest. That gives six weeks of data before your deadline. It is tight but possible if Salesforce access does not slip.
+[00:11:03] Daniel Okafor: I will own the Salesforce access. I can get you a sandbox with synthetic patients by October sixteenth.
+[00:11:20] Priya Nair: Thank you. Laura, can you send the approved leaflet and the injection training guide?
+[00:11:29] Laura Chen: Yes. I will send both PDFs by this Friday, October ninth, along with the list of side effects that must always trigger a nurse handoff.
+[00:11:52] Marcus Reid: I will have a clickable prototype of the reminder and question flow by October thirteenth so you can react to something real.
+[00:12:10] Priya Nair: And I will draft the pilot statement of work with the success metric we just discussed and circulate it by October fourteenth.
+[00:12:28] Daniel Okafor: One more thing. Spanish. About a fifth of the Phoenix clinic prefers Spanish.
+[00:12:39] Marcus Reid: I would keep the pilot English only and measure how many patients we exclude because of it. Doing Spanish properly means a reviewed Spanish leaflet, not machine translation.
+[00:13:01] Laura Chen: I agree. An unreviewed translation of dosing instructions is a risk I will not sign off on.
+[00:13:15] Priya Nair: Decision then: the pilot is English only, and we track how many patients are excluded for language so we can size the Spanish work later.
+[00:13:33] Daniel Okafor: I can live with that for the pilot.
+[00:13:41] Priya Nair: Great. We will meet again for the architecture review on October twentieth. Thanks, all.
