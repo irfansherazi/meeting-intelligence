@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   description: "Ask questions about your meetings and get answers that link back to the moment they were said.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="h-full">{children}</body>
