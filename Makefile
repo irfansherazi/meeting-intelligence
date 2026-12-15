@@ -9,7 +9,7 @@ up:            ## Build and start everything
 down:
 	docker compose down
 
-test:          ## Backend unit + integration tests, front end unit tests (needs `docker compose up -d db`)
+test:          ## Backend unit + integration tests, front end tests (needs `docker compose up -d db`)
 	cd backend && TEST_DATABASE_URL=$(TEST_DATABASE_URL) uv run pytest -q
 	cd frontend && npm test
 

@@ -4,8 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChatPanel } from "./ChatPanel";
 import { Sidebar } from "./Sidebar";
 import { SourcePanel } from "./SourcePanel";
+import { ResponsivePanel } from "./ui/ResponsivePanel";
 import * as api from "@/lib/api";
-import type { AppConfig, ChatMessage, Citation, MeetingSummary, SourceTarget } from "@/lib/types";
+import { useMediaQuery } from "@/lib/useMediaQuery";
+import type { AppConfig, ChatMessage, Citation, MeetingSummary, SourceTab, SourceTarget } from "@/lib/types";
 
 let nextId = 0;
 const newId = () => `m${++nextId}`;
@@ -18,6 +20,11 @@ export function Workspace() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [source, setSource] = useState<SourceTarget | null>(null);
   const [busy, setBusy] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  // Below these widths a side panel would squeeze the conversation, so it becomes a drawer.
+  const libraryInline = useMediaQuery("(min-width: 48rem)", true);
+  const sourceInline = useMediaQuery("(min-width: 80rem)", true);
+  const sourceOpener = useRef<HTMLElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const nonceRef = useRef(0);
 
@@ -44,8 +51,19 @@ export function Workspace() {
   }, [hasPending, refreshMeetings]);
 
   const openSource = useCallback((target: Omit<SourceTarget, "nonce">) => {
+    // Remember what opened the panel, so closing it can put focus back. Jumps inside the panel do not count.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !active.closest("[data-source-panel]")) sourceOpener.current = active;
     setSource({ ...target, nonce: ++nonceRef.current });
+    setLibraryOpen(false);
   }, []);
+
+  const closeSource = useCallback(() => {
+    setSource(null);
+    sourceOpener.current?.focus();
+  }, []);
+
+  const changeTab = useCallback((tab: SourceTab) => setSource((current) => current && { ...current, tab }), []);
 
   const openCitation = useCallback(
     (citation: Citation) =>
@@ -142,16 +160,36 @@ export function Workspace() {
   const scope = meetings?.find((m) => m.id === scopeId) ?? null;
 
   return (
-    <div className="flex h-full min-h-0">
-      <Sidebar
-        meetings={meetings}
-        loadError={loadError}
-        scopeId={scopeId}
-        onScope={setScopeId}
-        onOpen={(id) => openSource({ meetingId: id, tab: "insights" })}
-        onDelete={removeMeeting}
-        onChanged={refreshMeetings}
-      />
+    <div className="flex h-dvh min-h-0">
+      <a
+        href="#main"
+        className="sr-only rounded-lg bg-ink px-3 py-2 text-sm text-white focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:px-3 focus:py-2"
+      >
+        Skip to the conversation
+      </a>
+      <ResponsivePanel
+        label="Meeting library"
+        side="left"
+        inline={libraryInline}
+        open={libraryOpen}
+        onClose={() => setLibraryOpen(false)}
+        // "hidden md:flex" covers the first paint on a phone, before the media query is known.
+        inlineClassName="hidden w-72 md:flex"
+      >
+        <Sidebar
+          meetings={meetings}
+          loadError={loadError}
+          scopeId={scopeId}
+          onScope={(id) => {
+            setScopeId(id);
+            setLibraryOpen(false);
+          }}
+          onOpen={(id) => openSource({ meetingId: id, tab: "insights" })}
+          onDelete={removeMeeting}
+          onChanged={refreshMeetings}
+          onClose={libraryInline ? undefined : () => setLibraryOpen(false)}
+        />
+      </ResponsivePanel>
       <ChatPanel
         config={config}
         scope={scope}
@@ -163,8 +201,22 @@ export function Workspace() {
         onClear={() => setMessages([])}
         onCitation={openCitation}
         onRate={rate}
+        onOpenLibrary={libraryInline ? undefined : () => setLibraryOpen(true)}
       />
-      {source && <SourcePanel target={source} onClose={() => setSource(null)} onJump={openSource} />}
+      {source && (
+        <ResponsivePanel
+          label="Source"
+          side="right"
+          inline={sourceInline}
+          open
+          onClose={closeSource}
+          inlineClassName="flex w-[26rem]"
+        >
+          <div data-source-panel className="flex min-h-0 flex-1 flex-col">
+            <SourcePanel target={source} onClose={closeSource} onJump={openSource} onTab={changeTab} />
+          </div>
+        </ResponsivePanel>
+      )}
     </div>
   );
 }

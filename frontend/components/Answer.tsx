@@ -1,6 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { CardButton } from "./ui/CardButton";
+import { cx } from "./ui/cx";
+import { Notice } from "./ui/Notice";
+import { NumberBadge } from "./ui/NumberBadge";
 import { parseAnswer, type Inline } from "@/lib/answer";
 import { formatDate } from "@/lib/format";
 import type { ChatMessage, Citation } from "@/lib/types";
@@ -34,12 +38,12 @@ export function Answer({ message, onCitation, onRate }: Props) {
   const waiting = message.pending && !message.content;
 
   return (
-    <article className="max-w-full self-start">
+    <article aria-label="Answer" aria-busy={message.pending} className="w-full min-w-0 self-start">
       {message.steps.length > 0 && (
         <ul className="mb-2 space-y-0.5 text-xs text-muted">
           {message.steps.map((step, index) => (
             <li key={index} className="flex items-center gap-1.5">
-              <span className="size-1 rounded-full bg-accent" />
+              <span aria-hidden className="size-1 shrink-0 rounded-full bg-accent" />
               {step}
             </li>
           ))}
@@ -49,7 +53,7 @@ export function Answer({ message, onCitation, onRate }: Props) {
       {waiting && <p className="caret text-sm text-muted">{message.steps.length ? "Reading the passages" : "Thinking"}</p>}
 
       {message.content && (
-        <div className={`space-y-3 text-[15px] leading-relaxed ${message.pending ? "caret" : ""}`}>
+        <div className={cx("space-y-3 text-[15px] leading-relaxed wrap-anywhere", message.pending && "caret")}>
           {blocks.map((block, index) =>
             block.kind === "paragraph" ? (
               <p key={index}>{renderInline(block.content)}</p>
@@ -73,32 +77,31 @@ export function Answer({ message, onCitation, onRate }: Props) {
       {message.passages && <Passages passages={message.passages} onCitation={onCitation} />}
 
       {message.error && (
-        <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">
+        <Notice tone="error" className="mt-2">
           {message.error}
-        </p>
+        </Notice>
       )}
 
       {message.citations.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {message.citations.map((citation) => (
-            <button
-              key={citation.id}
-              type="button"
-              onClick={() => onCitation(citation)}
-              className="flex max-w-xs items-center gap-1.5 rounded-full border border-line bg-white py-1 pr-3 pl-1 text-xs hover:border-accent"
-            >
-              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent-soft font-medium text-accent">
-                {numbers.get(citation.id)}
-              </span>
-              <span className="truncate">{citation.meeting_title}</span>
-              <span className="shrink-0 font-mono text-muted">{citation.time}</span>
-            </button>
+        <ul aria-label="Sources" className="mt-3 flex flex-wrap gap-1.5">
+          {message.citations.map((citation, index) => (
+            <li key={citation.id} className="max-w-full min-w-0 sm:max-w-xs">
+              <button
+                type="button"
+                onClick={() => onCitation(citation)}
+                className="flex min-h-7 w-full items-center gap-1.5 rounded-full border border-line bg-white py-1 pr-3 pl-1 text-xs hover:border-accent pointer-coarse:min-h-10"
+              >
+                <NumberBadge>{index + 1}</NumberBadge>
+                <span className="truncate">{citation.meeting_title}</span>
+                <span className="shrink-0 font-mono text-muted">{citation.time}</span>
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
       {message.stats && !message.pending && !message.error && message.citations.length === 0 && message.content && (
-        <p className="mt-2 text-xs text-amber-700">This answer cites no transcript passage. Treat it with care.</p>
+        <p className="mt-2 text-xs text-amber-800">This answer cites no transcript passage. Treat it with care.</p>
       )}
 
       {message.stats && <Footer message={message} onRate={onRate} />}
@@ -112,7 +115,9 @@ function Chip({ number, citation, onClick }: { number: number; citation: Citatio
       type="button"
       onClick={() => onClick(citation)}
       title={`${citation.meeting_title} · ${citation.time} · ${citation.speakers.join(", ")}`}
-      className="mx-0.5 inline-grid size-[18px] -translate-y-px place-items-center rounded-full bg-accent-soft align-middle text-[11px] font-medium text-accent hover:bg-accent hover:text-white"
+      aria-label={`Source ${number}: ${citation.meeting_title} at ${citation.time}`}
+      // The transparent ring around the number makes the target 24px without spreading the text apart.
+      className="relative mx-0.5 inline-grid size-[18px] -translate-y-px place-items-center rounded-full bg-accent-soft align-middle text-xs font-medium text-accent before:absolute before:-inset-[3px] before:rounded-full hover:bg-accent hover:text-white pointer-coarse:size-6"
     >
       {number}
     </button>
@@ -120,7 +125,7 @@ function Chip({ number, citation, onClick }: { number: number; citation: Citatio
 }
 
 function PendingChip() {
-  return <span className="mx-0.5 inline-block size-[18px] -translate-y-px animate-pulse rounded-full bg-accent-soft align-middle" />;
+  return <span aria-hidden className="mx-0.5 inline-block size-[18px] -translate-y-px animate-pulse rounded-full bg-accent-soft align-middle" />;
 }
 
 function Passages({ passages, onCitation }: { passages: Citation[]; onCitation: (c: Citation) => void }) {
@@ -131,18 +136,13 @@ function Passages({ passages, onCitation }: { passages: Citation[]; onCitation: 
     <div className="space-y-2">
       <p className="text-xs text-muted">Best-matching passages</p>
       {passages.map((passage) => (
-        <button
-          key={passage.id}
-          type="button"
-          onClick={() => onCitation(passage)}
-          className="block w-full rounded-xl border border-line bg-white p-3 text-left hover:border-accent"
-        >
+        <CardButton key={passage.id} onClick={() => onCitation(passage)}>
           <span className="text-xs font-medium">
             {passage.meeting_title} · {formatDate(passage.meeting_date)}{" "}
             <span className="font-mono text-muted">{passage.time}</span>
           </span>
-          <span className="mt-1 line-clamp-4 block whitespace-pre-line text-sm text-muted">{passage.text}</span>
-        </button>
+          <span className="mt-1 line-clamp-4 whitespace-pre-line text-muted">{passage.text}</span>
+        </CardButton>
       ))}
     </div>
   );
@@ -154,9 +154,9 @@ function Footer({ message, onRate }: { message: ChatMessage; onRate: Props["onRa
   return (
     <div className="mt-3 text-xs text-muted">
       <div className="flex items-center gap-3">
-        <button type="button" onClick={() => setOpen(!open)} className="hover:text-ink" aria-expanded={open}>
-          {(stats.latency_ms / 1000).toFixed(1)}s · {stats.tool_calls.length} lookups ·{" "}
-          {(stats.input_tokens + stats.output_tokens).toLocaleString()} tokens {open ? "▴" : "▾"}
+        <button type="button" onClick={() => setOpen(!open)} className="min-h-7 rounded text-left hover:text-ink pointer-coarse:min-h-10" aria-expanded={open}>
+          {(stats.latency_ms / 1000).toFixed(1)}s · {stats.tool_calls.length} {stats.tool_calls.length === 1 ? "lookup" : "lookups"} ·{" "}
+          {(stats.input_tokens + stats.output_tokens).toLocaleString()} tokens <span aria-hidden>{open ? "▴" : "▾"}</span>
         </button>
         <span className="ml-auto flex gap-1">
           {([1, -1] as const).map((rating) => (
@@ -166,7 +166,10 @@ function Footer({ message, onRate }: { message: ChatMessage; onRate: Props["onRa
               onClick={() => onRate(message, rating)}
               aria-label={rating === 1 ? "Good answer" : "Bad answer"}
               aria-pressed={message.rating === rating}
-              className={`rounded-md px-1.5 py-0.5 hover:bg-black/5 ${message.rating === rating ? "bg-accent-soft text-accent" : ""}`}
+              className={cx(
+                "grid size-7 place-items-center rounded-md hover:bg-black/5 pointer-coarse:size-10",
+                message.rating === rating && "bg-accent-soft ring-1 ring-accent",
+              )}
             >
               {rating === 1 ? "👍" : "👎"}
             </button>
@@ -174,13 +177,13 @@ function Footer({ message, onRate }: { message: ChatMessage; onRate: Props["onRa
         </span>
       </div>
       {open && (
-        <div className="mt-2 rounded-lg border border-line bg-white p-3 font-mono text-[11px] leading-relaxed">
+        <div className="mt-2 rounded-lg border border-line bg-white p-3 font-mono leading-relaxed wrap-anywhere">
           <p>
             model {stats.model} · in {stats.input_tokens.toLocaleString()} · out {stats.output_tokens.toLocaleString()} · trace{" "}
             {stats.trace_id.slice(0, 8)}
           </p>
           {stats.tool_calls.map((call, index) => (
-            <p key={index} className={call.error ? "text-rose-600" : ""}>
+            <p key={index} className={call.error ? "text-rose-700" : undefined}>
               {index + 1}. {call.name}({JSON.stringify(call.input)}) → {call.error ? "error" : `${call.results} sources`}
             </p>
           ))}

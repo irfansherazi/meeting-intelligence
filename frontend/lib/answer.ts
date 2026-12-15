@@ -36,6 +36,16 @@ export function parseInline(text: string): Inline[] {
   return parts;
 }
 
+/** The answer as plain text, without markers or Markdown. Used for screen reader announcements. */
+export function toPlainText(text: string): string {
+  const inline = (parts: Inline[]) => parts.map((part) => (part.kind === "text" ? part.text : "")).join("");
+  return parseAnswer(text)
+    .flatMap((block) => (block.kind === "paragraph" ? [inline(block.content)] : block.items.map(inline)))
+    .map((line) => line.replace(/\s+([.,;:!?])/g, "$1").trim())
+    .filter(Boolean)
+    .join("\n");
+}
+
 export function parseAnswer(text: string): Block[] {
   const blocks: Block[] = [];
   let paragraph: string[] = [];

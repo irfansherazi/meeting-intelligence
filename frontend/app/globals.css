@@ -16,6 +16,14 @@ body {
   height: 100%;
 }
 
+/* In the base layer, so a utility such as outline-none can still override it. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
 body {
   background: var(--color-canvas);
   color: var(--color-ink);
@@ -43,7 +51,19 @@ body {
 
 .caret::after {
   content: "▍";
+  /* Empty alternative text, so screen readers do not read the caret out. */
+  content: "▍" / "";
   margin-left: 1px;
   color: var(--color-accent);
   animation: blink 1s step-start infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

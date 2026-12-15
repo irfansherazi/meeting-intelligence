@@ -30,7 +30,7 @@ docker compose up -d db                 # Postgres with pgvector on :5433
 cd backend && uv sync && OPENAI_API_KEY=... uv run uvicorn app.main:app --reload   # :8000
 cd frontend && npm install && npm run dev                                             # :3000
 
-make test             # 48 backend tests (unit + integration), 6 front end tests
+make test             # 48 backend tests (unit + integration), 35 front end tests
 make lint
 make eval-retrieval   # no API key needed
 make eval-answers     # needs a model key; about 60 model calls per run
@@ -98,7 +98,7 @@ backend/app
   api/               thin HTTP routes
 backend/tests        unit tests with fakes, integration tests on real Postgres
 backend/evals        golden questions, retrieval eval, answer eval
-frontend             Next.js app: components/ and lib/
+frontend             Next.js app: components/ (screens), components/ui/ (shared pieces), lib/
 ```
 
 Services depend on small `Protocol` interfaces, so tests swap in a scripted model and a hashing embedder without patching anything.
@@ -205,7 +205,10 @@ There is no metrics endpoint, distributed tracing or dashboard.
 What I followed:
 
 - Ports and adapters. Services depend on interfaces, and there is one composition root.
-- Tests at two levels: unit tests with fakes, and integration tests through HTTP on a real Postgres.
+- Back end tests at two levels: unit tests with fakes, and integration tests through HTTP on a real Postgres.
+- Front end component tests that use the app the way a person does: ask, open a citation, land on the quoted line, close it. They include keyboard, focus and axe accessibility checks.
+- Accessibility: keyboard access throughout, managed focus, finished answers announced once to screen readers, and reduced motion respected. I ran axe in a browser at 320, 375, 820 and 1440 px, with no violations. I have not tested with an actual screen reader.
+- A responsive layout. The library and the transcript sit beside the chat when there is room and become drawers when there is not.
 - 12-factor configuration from environment variables, with no secrets in the repository.
 - Containers with health checks, a non-root user, and the embedding model baked into the image.
 - CI for lint, format check, type check, tests, production build and the retrieval eval.
@@ -214,7 +217,7 @@ What I skipped on purpose:
 
 - Schema migrations. There is one idempotent SQL file.
 - Authentication and multi-tenancy.
-- Front end component and end-to-end tests. Only the pure functions are tested.
+- Automated end-to-end browser tests. The component tests mock the API.
 - A job queue. Background extraction runs in-process and is lost if the server restarts mid-run.
 - Persisted conversations. They live in the browser.
 
