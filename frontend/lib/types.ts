@@ -92,12 +92,14 @@ export interface AppConfig {
   embedding_model: string;
 }
 
+export type SourceTab = "transcript" | "insights";
+
 /** Where the source panel should open and what it should highlight. */
 export interface SourceTarget {
   meetingId: string;
   startSeconds?: number;
   endSeconds?: number;
-  tab?: "transcript" | "insights";
+  tab?: SourceTab;
   /** Changes on every request so repeated clicks on the same citation re-scroll. */
   nonce: number;
 }
